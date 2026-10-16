@@ -1,41 +1,41 @@
-# secondbrain
+# second-brain
 
 [![tests](https://github.com/Nishanth-G-Palaniswami/second-brain/actions/workflows/test.yml/badge.svg)](https://github.com/Nishanth-G-Palaniswami/second-brain/actions/workflows/test.yml)
 
-My personal AI second brain. I run this daily over my own Gmail, Slack, Calendar, and GitHub — drafting replies, surfacing meeting context, and maintaining a living knowledge vault on top of [Claude Code](https://docs.anthropic.com/en/docs/claude-code). Open-sourced as a starter kit so you can fork and run your own.
+My personal AI second brain. I run this daily over my own Gmail, Slack, Calendar, and GitHub: drafting replies, surfacing meeting context, and maintaining a living knowledge vault on top of [Claude Code](https://docs.anthropic.com/en/docs/claude-code). Open-sourced as a starter kit so you can fork and run your own.
 
 > Inspired by [coleam00/second-brain-starter](https://github.com/coleam00/second-brain-starter); rewritten and extended with sanitized versions of skills, integrations, hooks, and a heartbeat that I built and use myself.
 
 ## What's included
 
 - **Skills** for Claude Code:
-  - `create-second-brain-prd` — generates a personalized phased build plan from a requirements template (the canonical entry point — fill out the template, then run `/create-second-brain-prd`)
-  - `morning-plan` — writes today's daily-log header from heartbeat snapshot, calendar, GitHub, and open drafts
-  - `triage-inbox` — produces a Gmail + Slack triage list and writes draft replies to `drafts/active/` (advisor-mode; never sends)
-  - `slack-dm-digest` — analyzes a one-on-one DM history and updates `people/<slug>/`
-  - `slack-channel-digest` — analyzes a channel and updates `channels/<slug>/` with an append-only decisions log
-  - `vault-navigator` — folder-layout reference + slug + wikilink conventions
-  - `the-humanizer` — content reviewer that scores and rewrites drafts in your voice
-  - `project-status` — cold-resume briefing for a tracked repo
-- **Integrations** (Python CLI wrappers; LLM never sees credentials):
+  - `create-second-brain-prd`: generates a personalized phased build plan from a requirements template (the canonical entry point: fill out the template, then run `/create-second-brain-prd`)
+  - `morning-plan`: writes today's daily-log header from heartbeat snapshot, calendar, GitHub, and open drafts
+  - `triage-inbox`: produces a Gmail + Slack triage list and writes draft replies to `drafts/active/` (advisor mode; never sends)
+  - `slack-dm-digest`: analyzes a one-on-one DM history and updates `people/<slug>/`
+  - `slack-channel-digest`: analyzes a channel and updates `channels/<slug>/` with an append-only decisions log
+  - `vault-navigator`: folder-layout reference plus slug and wikilink conventions
+  - `the-humanizer`: content reviewer that scores and rewrites drafts in your voice
+  - `project-status`: cold-resume briefing for a tracked repo
+- **Integrations** (Python CLI wrappers; the LLM never sees credentials):
   - Gmail (read + draft, never send)
-  - Slack (read; channel/DM/attention)
+  - Slack (read; channel, DM, attention)
   - Google Calendar (read)
-  - GitHub (read; PRs / issues / repos requiring attention)
-- **Heartbeat** that runs on a schedule, reasons over fresh signals, and writes drafts/notifications.
-- **Memory search** — local sqlite-vec + fastembed (ONNX), incremental reindex.
-- **Security layer** — deterministic guardrails plus output sanitization for adversarial vault content.
+  - GitHub (read; PRs, issues, repos requiring attention)
+- **Heartbeat** that runs on a schedule, reasons over fresh signals, and writes drafts and notifications.
+- **Memory search**: hybrid retrieval over the vault. SQLite FTS5 keyword search plus sqlite-vec embeddings (fastembed, ONNX, all-MiniLM-L6-v2), scored together, with incremental mtime+sha reindexing.
+- **Security layer**: deterministic guardrails plus output sanitization for adversarial vault content.
 
 ## Architecture
 
 ```mermaid
 flowchart TB
-    Hooks["**Hooks** (Claude Code lifecycle)<br/>SessionStart · PreCompact · SessionEnd"]
-    Memory["**Memory Layer** — vault, source of truth<br/>SOUL.md · USER.md · MEMORY.md · daily/"]
-    Integrations["**Integrations** (Python CLI; LLM never holds creds)<br/>Gmail · Slack · GitHub · Calendar"]
-    Skills["**Skills** (.claude/skills/*)<br/>create-second-brain-prd · morning-plan · triage-inbox<br/>slack-dm-digest · slack-channel-digest · vault-navigator<br/>the-humanizer · project-status"]
-    Heartbeat["**Heartbeat** (scheduled, every 30 min)<br/>gather signals → Claude reasons → drafts + notifications"]
-    Search["**Memory Search**<br/>sqlite-vec + fastembed (local ONNX)<br/>incremental mtime+sha diff reindex"]
+    Hooks["Hooks (Claude Code lifecycle)<br/>SessionStart · PreCompact · SessionEnd"]
+    Memory["Memory Layer: vault, source of truth<br/>SOUL.md · USER.md · MEMORY.md · daily/"]
+    Integrations["Integrations (Python CLI; LLM never holds creds)<br/>Gmail · Slack · GitHub · Calendar"]
+    Skills["Skills (.claude/skills/*)<br/>create-second-brain-prd · morning-plan · triage-inbox<br/>slack-dm-digest · slack-channel-digest · vault-navigator<br/>the-humanizer · project-status"]
+    Heartbeat["Heartbeat (scheduled, every 30 min)<br/>gather signals, Claude reasons, drafts + notifications"]
+    Search["Memory Search<br/>FTS5 + sqlite-vec + fastembed (local ONNX)<br/>incremental mtime+sha diff reindex"]
 
     Hooks <-->|loads / saves context| Memory
     Integrations -->|signals| Heartbeat
@@ -52,8 +52,8 @@ The vault (the markdown files at `${SECOND_BRAIN_VAULT}`) is the source of truth
 ### 1. Clone
 
 ```bash
-git clone https://github.com/<you>/secondbrain.git
-cd secondbrain
+git clone https://github.com/Nishanth-G-Palaniswami/second-brain.git
+cd second-brain
 ```
 
 ### 2. Set up your vault
@@ -66,7 +66,7 @@ export USER_TIMEZONE="America/New_York"   # or your zone
 mkdir -p "$SECOND_BRAIN_VAULT"
 ```
 
-Inside that vault, create starter scaffolds — `SOUL.md`, `USER.md`, `MEMORY.md`, `daily/`, `drafts/active/`, `drafts/sent/`. The PRD-generator skill helps you decide what goes in them.
+Inside that vault, create starter scaffolds: `SOUL.md`, `USER.md`, `MEMORY.md`, `daily/`, `drafts/active/`, `drafts/sent/`. The PRD-generator skill helps you decide what goes in them.
 
 ### 3. Fill in `.env`
 
@@ -74,7 +74,7 @@ Copy `.env.example` to `.env` and add the API tokens you want enabled:
 
 - Gmail: drop a Google OAuth desktop-app `gmail-credentials.json` into `.claude/data/creds/`
 - GitHub: a personal access token with `repo` + `read:user`
-- Slack: a user-level token (xoxp-…) with the scopes the integrations need
+- Slack: a user-level token (xoxp-...) with the scopes the integrations need
 - Google Calendar: same OAuth flow as Gmail (separate credentials)
 
 Each integration's enabled flag lives in `.claude/scripts/integrations/registry.py`.
@@ -114,7 +114,7 @@ Follow the phases in your PRD. Each phase has dependencies, complexity estimate,
 
 ## Proactivity levels
 
-Pick one in the requirements template — the choice shapes every skill:
+Pick one in the requirements template; the choice shapes every skill:
 
 | Level | What it does |
 |-------|--------------|
@@ -123,7 +123,7 @@ Pick one in the requirements template — the choice shapes every skill:
 | **Assistant** | Auto-organizes files, auto-logs decisions. Asks for anything external. |
 | **Partner** | Sends low-risk messages, completes routine tasks. Asks only for irreversible actions. |
 
-The skills in this repo default to **Advisor** mode — they read, draft, and file, but never send or post.
+The skills in this repo default to **Advisor** mode: they read, draft, and file, but never send or post.
 
 ## Why build your own
 
@@ -131,7 +131,7 @@ A general-purpose personal AI agent that has read-access to your private data, c
 
 - **You wrote every line.** No marketplace, no third-party skill registry, no plugin you didn't review. Skills live in this repo.
 - **Credentials stay in Python wrappers, not in the LLM context.** The agent runs `query.py gmail triage`; it never holds the OAuth token.
-- **Read-only by default.** Sending is never a side effect of the agent's normal operation: outbound calls are blocked by deterministic guardrails (`.claude/scripts/security/guardrails.py`), which reject any Gmail-send call — SDK dot-form or REST slash-form, including URL-encoded variants — before it runs. Drafting a reply and actually sending it are two separate, manual steps.
+- **Read-only by default.** Sending is never a side effect of the agent's normal operation: outbound calls are blocked by deterministic guardrails (`.claude/scripts/security/guardrails.py`), which reject any Gmail-send call, SDK dot-form or REST slash-form, including URL-encoded variants, before it runs. Drafting a reply and actually sending it are two separate, manual steps.
 - **Drafts before sends.** Anything outbound lands in `drafts/active/` for your review.
 - **Pre-tool hooks validate every action** against the rules in your `USER.md` before it runs (see `.claude/scripts/security/guardrails.py`). Drift in the agent doesn't bypass them.
 - **Local memory.** Vault, search index, and embeddings all live on your disk. No vendor sees your second brain.
@@ -140,7 +140,7 @@ This is the security posture you'd want from any agent that touches your real da
 
 ## Roadmap
 
-Things in my personal copy that haven't shipped here yet — coming in v2:
+Things in my personal copy that haven't shipped here yet, coming in v2:
 
 - A pluggable hooks template (the live one loads my real vault, hence excluded from v1)
 - Slack/Discord chat adapter for two-way conversation
@@ -153,4 +153,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Short version: PRs welcome, but no real 
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
