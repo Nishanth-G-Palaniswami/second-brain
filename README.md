@@ -23,7 +23,7 @@ My personal AI second brain. I run this daily over my own Gmail, Slack, Calendar
   - Google Calendar (read)
   - GitHub (read; PRs, issues, repos requiring attention)
 - **Heartbeat** that runs on a schedule, reasons over fresh signals, and writes drafts and notifications.
-- **Memory search**: hybrid retrieval over the vault. SQLite FTS5 keyword search plus sqlite-vec embeddings (fastembed, ONNX, all-MiniLM-L6-v2), scored together, with incremental mtime+sha reindexing.
+- **Memory search**: hybrid retrieval over the vault. SQLite FTS5 keyword search plus sqlite-vec embeddings (fastembed, ONNX, all-MiniLM-L6-v2), merged with Reciprocal Rank Fusion, with incremental mtime+sha reindexing and atomic full rebuilds. Measured with a repeatable eval (see [Retrieval evaluation](#retrieval-evaluation)).
 - **Security layer**: deterministic guardrails plus output sanitization for adversarial vault content.
 
 ## Architecture
@@ -124,6 +124,28 @@ Pick one in the requirements template; the choice shapes every skill:
 | **Partner** | Sends low-risk messages, completes routine tasks. Asks only for irreversible actions. |
 
 The skills in this repo default to **Advisor** mode: they read, draft, and file, but never send or post.
+
+## Retrieval evaluation
+
+`.claude/scripts/rag/eval_retrieval.py` scores keyword-only, vector-only, weighted hybrid and RRF hybrid against a question set whose answer keys were checked against the notes. It reports hit@1, hit@5, MRR@5, results from notes outside the answer key, and per-query latency. Try it on the bundled synthetic vault:
+
+```
+python .claude/scripts/rag/memory_index.py --vault samples/eval-vault --db sample.db
+python .claude/scripts/rag/eval_retrieval.py --questions samples/eval-vault/questions.json --db sample.db
+```
+
+The sample is 11 notes, so every method scores near the top. It shows the harness, not retrieval quality.
+
+On my own vault (about 760 notes, 6.2k chunks), with 30 dev questions plus a 15-question holdout written separately and never used for tuning:
+
+| Method | Dev hit@5 | Dev MRR@5 | Holdout hit@5 | Holdout MRR@5 |
+|---|---|---|---|---|
+| Keyword only | 80.0% | 0.753 | 86.7% | 0.789 |
+| Vector only | 66.7% | 0.567 | 86.7% | 0.633 |
+| Weighted hybrid (0.7 / 0.3) | 73.3% | 0.624 | 86.7% | 0.694 |
+| **RRF hybrid (default)** | **83.3%** | **0.671** | **93.3%** | **0.699** |
+
+Before the comparison meant anything, the eval caught three bugs: keyword search ANDed every word of the question (it returned nothing for 28 of 30 questions, so "hybrid" was really vector-only), concurrent re-indexes could leave orphaned rows searchable, and `--path-prefix` filtered after the top-k cut. Each fix has a regression test in `tests/`. The RRF gain is real but modest (5 answers gained, 1 lost across 45 questions), so `--fusion weighted` is kept as an option.
 
 ## Why build your own
 

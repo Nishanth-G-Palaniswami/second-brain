@@ -1,0 +1,22 @@
+[
+  {"id": "s01", "style": "exact", "question": "Why did we pick SQLite for the station cache?", "answer": "The Pi Zero has 512 MB RAM; Postgres plus the collector won't fit and SQLite needs no daemon.",
+   "relevant": ["projects/lumen/decisions.md"]},
+  {"id": "s02", "style": "paraphrase", "question": "How often does the device read its instruments, and why not more often?", "answer": "Every 90 s; every 30 s drained the battery in ~6 hours.",
+   "relevant": ["projects/lumen/decisions.md"]},
+  {"id": "s03", "style": "exact", "question": "Which humidity sensor replaced the DHT22?", "answer": "SHT31 (the DHT22 drifted ~8% RH).",
+   "relevant": ["projects/lumen/status.md"]},
+  {"id": "s04", "style": "paraphrase", "question": "How do I get files back from last night's copy?", "answer": "restic restore latest --target /tmp/restore, then check before copying back.",
+   "relevant": ["runbooks/backup-restore.md"]},
+  {"id": "s05", "style": "exact", "question": "make deploy STAGE=prod refuses to run", "answer": "It refuses when git status is dirty; commit or stash first.",
+   "relevant": ["runbooks/deploy.md"]},
+  {"id": "s06", "style": "paraphrase", "question": "Why did a test pass on my laptop but fail on the build server?", "answer": "Timezone: CI is UTC, the laptop is America/Chicago; pinned TZ=UTC.",
+   "relevant": ["daily/2026-04-02.md"]},
+  {"id": "s07", "style": "paraphrase", "question": "What reading did my mentor suggest?", "answer": "The Pragmatic Programmer.",
+   "relevant": ["daily/2026-04-09.md"]},
+  {"id": "s08", "style": "exact", "question": "Is offline mode P0 for Q3?", "answer": "Yes: buffer at least 72 hours without network. (The expired draft saying P2 is excluded from search.)",
+   "relevant": ["meetings/2026-04-15-roadmap.md"]},
+  {"id": "s09", "style": "paraphrase", "question": "What's the monthly spending limit for hosting?", "answer": "$40 per month.",
+   "relevant": ["meetings/2026-04-15-roadmap.md"]},
+  {"id": "s10", "style": "paraphrase", "question": "How does the hardware lead like to hear about progress?", "answer": "Written async updates; a weekly summary every Friday.",
+   "relevant": ["people/sam/profile.md", "drafts/sent/2026-04-20-reply-sam.md"]}
+]

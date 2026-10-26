@@ -23,6 +23,9 @@ __pycache__/
 # users copy it to the project root and fill it out — the copy stays local.)
 /my-second-brain-requirements.md
 drafts/
+# Exception: the fictional eval sample vault needs its own drafts/ folder
+# (exercises the drafts/expired/ search exclusion). Synthetic content only.
+!samples/eval-vault/drafts/
 leads/
 *.local.json
 
