@@ -1,7 +1,9 @@
 """Walk the vault and (re)index changed markdown files.
 
 Incremental by default: reads mtime+sha from the `files` table and only re-chunks
-files whose mtime OR sha differs. `--full` wipes the DB first.
+files whose mtime OR sha differs. `--full` drops and recreates the index tables
+inside the same transaction as the rebuild — atomic, WAL-safe, the DB file is
+never deleted.
 
 Usage:
   python memory_index.py               # incremental
@@ -18,7 +20,17 @@ import sys
 import time
 from pathlib import Path
 
-from db import DB_PATH, EMBED_DIM, connect, delete_file_entries, delete_missing_files, init_schema
+from db import (
+    DB_PATH,
+    EMBED_DIM,
+    check_index,
+    connect,
+    delete_file_entries,
+    delete_missing_files,
+    index_is_healthy,
+    init_schema,
+    reset_index,
+)
 from chunker import chunk_markdown
 from embeddings import embed_passages
 
@@ -108,20 +120,34 @@ def main() -> int:
         pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--vault", type=Path, default=DEFAULT_VAULT)
-    ap.add_argument("--full", action="store_true", help="wipe DB before indexing")
+    ap.add_argument("--full", action="store_true", help="rebuild every table from scratch (atomic; the DB file is kept)")
     ap.add_argument("--db", type=Path, default=DB_PATH)
+    ap.add_argument("--check", action="store_true", help="only verify index consistency; exit 1 if broken")
     args = ap.parse_args()
+
+    if args.check:
+        if not args.db.exists():
+            sys.stderr.write(f"index not found: {args.db}\n")
+            return 2
+        conn = connect(args.db)
+        report = check_index(conn)
+        conn.close()
+        print(" ".join(f"{k}={v}" for k, v in report.items()))
+        return 0 if index_is_healthy(report) else 1
 
     vault: Path = args.vault
     if not vault.is_dir():
         sys.stderr.write(f"vault not found: {vault}\n")
         return 2
 
-    if args.full and args.db.exists():
-        args.db.unlink()
-
     conn = connect(args.db)
     init_schema(conn)
+    # Take the write lock before reading any index state. Two indexers (heartbeat
+    # + a manual/skill run) interleaving on stale state left orphaned FTS/vec
+    # rows; now the second one waits on the lock, then fails loudly if it can't get it.
+    conn.execute("BEGIN IMMEDIATE")
+    if args.full:
+        reset_index(conn)
 
     files = iter_markdown_files(vault)
     current_rel = {str(p.relative_to(vault)).replace("\\", "/") for p in files}
