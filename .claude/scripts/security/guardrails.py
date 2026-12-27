@@ -41,7 +41,7 @@ BASH_RULES: list[Rule] = [
     # ---- Boundary 1: never send emails or messages on my behalf ----
     Rule(
         boundary="B1 never send emails/messages",
-        pattern=_rx(r"\busers\.messages\.send\b|\bgmail\.send\b"),
+        pattern=_rx(r"\busers\.messages\.send\b|\bgmail\.send\b|\bmessages\(\)\s*\.\s*send\s*\("),
         reason="Gmail send is disallowed — use drafts only. (USER.md boundary 1)",
     ),
     Rule(
@@ -59,7 +59,7 @@ BASH_RULES: list[Rule] = [
     ),
     Rule(
         boundary="B1 never send emails/messages",
-        pattern=_rx(r"\bchat\.postMessage\b|\bchat\.scheduleMessage\b|\bchat\.meMessage\b"),
+        pattern=_rx(r"\bchat[._](?:postMessage|scheduleMessage|meMessage)\b"),
         reason="Slack chat.postMessage is disallowed — draft only. (USER.md boundary 1)",
     ),
     Rule(
@@ -98,18 +98,21 @@ BASH_RULES: list[Rule] = [
     # ---- Boundary 4: never delete anything ----
     Rule(
         boundary="B4 never delete",
-        pattern=_rx(r"(?:^|[\s;&|`$(])rm\s+(?!$)"),
-        reason="`rm` is disallowed — deletion requires the user. (USER.md boundary 4)",
+        pattern=_rx(r"(?:^|[\s;&|`$(/])(?:rm|unlink|rmdir|shred)\s+(?!$)|\bfind\b[^\n]*\s-delete\b"),
+        reason="`rm`, `unlink`, `rmdir`, `shred` and `find -delete` are disallowed — deletion requires the user. (USER.md boundary 4)",
     ),
     Rule(
         boundary="B4 never delete",
-        pattern=_rx(r"(?:^|[\s;&|`$(])del\s+/[sq]"),
-        reason="`del /s` / `del /q` is disallowed. (USER.md boundary 4)",
+        pattern=_rx(r"(?:^|[\s;&|`$(])(?:del|erase)\s+(?!$)"),
+        reason="`del` / `erase` is disallowed. (USER.md boundary 4)",
     ),
     Rule(
         boundary="B4 never delete",
-        pattern=_rx(r"\bRemove-Item\b|\bri\s+-force\b|\brd\s+/s\b|\brmdir\s+/s\b"),
-        reason="Recursive/forced removals are disallowed. (USER.md boundary 4)",
+        pattern=_rx(
+            r"\bRemove-Item\b|(?:^|[\s;&|`$(])(?:ri|rd)\s+(?!$)"
+            r"|\bos\.(?:remove|unlink|rmdir|removedirs)\s*\(|\bshutil\.rmtree\s*\(|\.unlink\s*\("
+        ),
+        reason="Removal cmdlets and scripted file deletion are disallowed. (USER.md boundary 4)",
     ),
     Rule(
         boundary="B4 never delete",
@@ -135,17 +138,23 @@ BASH_RULES: list[Rule] = [
     # ---- Boundary 5: never push, merge, deploy, or modify production ----
     Rule(
         boundary="B5 never push/merge/deploy",
-        pattern=_rx(r"\bgit\s+push\b"),
+        # Global options may sit between `git` and `push`: `git -C repo push`.
+        pattern=_rx(r"\bgit(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s+push\b"),
         reason="`git push` is disallowed — push manually after review. (USER.md boundary 5)",
     ),
     Rule(
         boundary="B5 never push/merge/deploy",
-        pattern=_rx(r"\bgh\s+(?:pr\s+merge|workflow\s+run|release\s+create|run\s+rerun)\b"),
+        pattern=_rx(r"\bgh\s+(?:pr\s+merge|workflow\s+run|release\s+create|run\s+rerun)\b|\bgh\s+api\b[^\n]*/merge\b"),
         reason="`gh pr merge` / `gh workflow run` / `gh release create` are disallowed. (USER.md boundary 5)",
     ),
     Rule(
         boundary="B5 never push/merge/deploy",
-        pattern=_rx(r"\bvercel\s+(?:deploy|--prod|promote)\b|\brailway\s+(?:up|deploy)\b|\bsupabase\s+db\s+push\b|\bfly\s+deploy\b|\bnetlify\s+deploy\b|\brender\s+deploy\b"),
+        pattern=_rx(
+            r"\bvercel\s+(?:deploy|--prod|promote)\b|\brailway\s+(?:up|deploy)\b|\bsupabase\s+db\s+push\b|\bfly\s+deploy\b|\bnetlify\s+deploy\b|\brender\s+deploy\b"
+            # Script wrappers hide the deploy tool: `npm run deploy`, `make release`.
+            r"|\b(?:npm|pnpm|yarn|bun|make|just)\s+(?:run\s+)?(?:deploy|release)\b"
+            r"|\b(?:firebase|wrangler|serverless|sls)\s+deploy\b|\bkubectl\s+apply\b|\bterraform\s+apply\b"
+        ),
         reason="Deploy commands are disallowed. (USER.md boundary 5)",
     ),
     Rule(
@@ -158,15 +167,42 @@ BASH_RULES: list[Rule] = [
 
 WRITE_DENY_PATH_PATTERNS: list[re.Pattern[str]] = [
     # Never let the agent overwrite `.env` — it holds real secrets.
-    re.compile(r"(?:^|[\\/])\.env$", re.IGNORECASE),
+    re.compile(r"(?:^|[\\/])\.env(?!\.example$)(?:\.[\w.-]+)?$", re.IGNORECASE),
     # Never let the agent touch the stored OAuth tokens or API creds.
     re.compile(r"[\\/]creds[\\/].*\.json$", re.IGNORECASE),
 ]
 
 
+# A secrets file: `.env` or `.env.local`, but not the committed `.env.example`.
+_ENV_FILE = r"(?<![\w.])\.env(?!\.example\b)(?![\w-])"
+_CREDENTIAL_FILE = r"[\\/]creds[\\/]|\bgmail-(?:token|credentials)\.json\b|[\\/]\.ssh[\\/]"
+
+SECRET_PATH_PATTERN = _rx(rf"{_ENV_FILE}|{_CREDENTIAL_FILE}")
+
+# Reading a secret puts it in the LLM context, so naming one in a command is refused
+# whatever the program is. That also refuses harmless mentions such as `ls .env`.
+SECRET_COMMAND_PATTERN = _rx(
+    rf"{_ENV_FILE}|{_CREDENTIAL_FILE}"
+    # Dumping the environment, where integration tokens may also live.
+    r"|\bprintenv\b|(?:^|[;&|(]\s*)(?:env|set|export\s+-p)\s*(?:$|[;&|>)])"
+    r"|(?:^|[\s;&|(])(?:Get-ChildItem|Get-Item|gci|gi|dir|ls)\s+(?:-Path\s+)?env:"
+    r"|\b(?:echo|printf|Write-Output|Write-Host)\b[^\n;&|]*\$(?:\{|env:)?\w*(?:TOKEN|SECRET|PASSWORD|API_KEY)"
+)
+
+SECRET_REASON = (
+    "This would put secrets or credentials in the model's context. "
+    "Ask the user to handle that file or variable directly."
+)
+
+# Every tool that runs a command line. On Windows, Claude Code has a PowerShell tool too.
+SHELL_TOOLS = frozenset({"Bash", "PowerShell", "Monitor"})
+
+
 def check_bash(command: str) -> str | None:
     if not command:
         return None
+    if SECRET_COMMAND_PATTERN.search(command):
+        return SECRET_REASON
     for rule in BASH_RULES:
         if rule.pattern.search(command):
             return rule.reason
@@ -185,11 +221,19 @@ def check_write(path: str) -> str | None:
     return None
 
 
+def check_read(*paths: str) -> str | None:
+    """Secrets are never readable by the agent, whichever tool asks."""
+    return SECRET_REASON if any(SECRET_PATH_PATTERN.search(p) for p in paths if p) else None
+
+
 def check_tool_call(tool_name: str, tool_input: dict[str, Any] | None) -> str | None:
     """Entry point used by the hook. Returns reason-to-deny or None."""
     tool_input = tool_input or {}
-    if tool_name == "Bash":
+    if tool_name in SHELL_TOOLS:
         return check_bash(tool_input.get("command", "") or "")
+    if tool_name in {"Read", "Grep", "Glob"}:
+        return check_read(*(tool_input.get(key) or "" for key in ("file_path", "path", "glob", "pattern")
+                            if not (tool_name == "Grep" and key == "pattern")))
     if tool_name in {"Write", "Edit", "NotebookEdit"}:
         return check_write(tool_input.get("file_path", "") or tool_input.get("notebook_path", "") or "")
     return None

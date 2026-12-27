@@ -14,5 +14,7 @@ jobs:
           python-version: '3.11'
       - name: guardrails
         run: python tests/test_guardrails.py
+      - name: scheduled agent guard
+        run: python tests/test_scheduled_guard.py
       - name: gmail draft parser
         run: python tests/test_gmail_parse_draft.py

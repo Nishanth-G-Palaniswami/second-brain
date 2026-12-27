@@ -1,8 +1,9 @@
 """Gmail integration — OAuth2 desktop-app flow, read + draft only.
 
 Design invariants:
-  - Scope is `gmail.modify` (read + create drafts). We never request `gmail.send`,
-    so "never send without approval" is enforced at the Google API layer itself.
+  - Scope is `gmail.modify` (read + create drafts). Google also accepts that scope for
+    sending, so it does not enforce "never send without approval". This module has no
+    send call, and `security/guardrails.py` refuses send commands.
   - Secrets stay inside this module. The LLM invokes `query.py gmail ...` as a
     subprocess and sees clean dataclasses — it never holds the credentials or the
     API service object.

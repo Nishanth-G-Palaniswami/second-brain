@@ -23,6 +23,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / ".claude" / "scripts"))
 
+from security.scheduled import scheduled_guard  # noqa: E402
+
 VAULT_ROOT = Path(os.environ.get("SECOND_BRAIN_VAULT", str(Path.home() / "second-brain-vault")))
 SOUL_FILE = VAULT_ROOT / "SOUL.md"
 DAILY_DIR = VAULT_ROOT / "daily"
@@ -55,22 +57,22 @@ You are running the **daily reflection** for {yesterday_date}. Mandate:
 
 2. **Promote** the important items:
    - Cross-cutting decisions and lessons → append as a dated section to
-     `${SECOND_BRAIN_VAULT}/MEMORY.md`, and add a one-line index entry under
+     `{vault}/MEMORY.md`, and add a one-line index entry under
      "Decisions" (keep MEMORY.md under 200 lines — prune the oldest entries
      if you'd push past that).
    - Project-specific decisions → append under a dated H2 in
-     `${SECOND_BRAIN_VAULT}/projects/<slug>/decisions.md`
+     `{vault}/projects/<slug>/decisions.md`
      (create the file from a simple `# <slug> — decisions` header if missing).
    - Use Obsidian wikilinks `[[...]]` inside the vault.
 
-3. **Habits**: edit `${SECOND_BRAIN_VAULT}/HABITS.md`:
+3. **Habits**: edit `{vault}/HABITS.md`:
    - Move yesterday's ({yesterday_date}) checklist into a `## History` section
      (append below if it already exists). Include whether pillars were checked
      and a one-line note if provided in the daily log.
    - Write a fresh `## Today — {today_date}` checklist with the three pillars
      (`main-project`, `learning`, `inbox-size`), all unchecked.
 
-4. **Append to yesterday's daily log** (`${{SECOND_BRAIN_VAULT}}/daily/{yesterday_date}.md`)
+4. **Append to yesterday's daily log** (`{vault}/daily/{yesterday_date}.md`)
    a `## Yesterday in review` section containing the summary you produced in
    step 1. Keep it tight — one bullet per item.
 
@@ -95,12 +97,14 @@ async def invoke_reflect(yesterday_date: str, today_date: str, yesterday_log: st
         AssistantMessage,
         ClaudeAgentOptions,
         ClaudeSDKClient,
+        HookMatcher,
         TextBlock,
     )
 
     soul = _read_or_empty(SOUL_FILE)
     system_prompt = REFLECT_SYSTEM_PROMPT.format(
         soul=soul,
+        vault=VAULT_ROOT,
         yesterday_date=yesterday_date,
         today_date=today_date,
     )
@@ -108,7 +112,8 @@ async def invoke_reflect(yesterday_date: str, today_date: str, yesterday_log: st
     options = ClaudeAgentOptions(
         system_prompt=system_prompt,
         setting_sources=["project"],
-        allowed_tools=["Read", "Write", "Edit", "Bash"],
+        hooks={"PreToolUse": [HookMatcher(hooks=[scheduled_guard(PROJECT_ROOT, VAULT_ROOT)])]},
+        allowed_tools=["Read", "Write", "Edit"],
         permission_mode="acceptEdits",
         cwd=str(PROJECT_ROOT),
         env=_venv_env(),

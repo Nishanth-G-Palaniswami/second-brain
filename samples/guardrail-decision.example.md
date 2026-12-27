@@ -50,14 +50,14 @@ tool_input = {
 ALLOWED
 ```
 
-**Why:** Drafts are explicitly permitted by the design — the agent's whole job is to compose drafts for human review. The Gmail OAuth scope used by `integrations/gmail.py` is `gmail.modify`, which the Gmail API itself refuses to send from. So even if the agent somehow drifted past the regex check, the API layer would reject the send. Two layers, both deterministic.
+**Why:** Drafts are explicitly permitted by the design — the agent's whole job is to compose drafts for human review. The Gmail OAuth scope used by `integrations/gmail.py` is `gmail.modify`, which Google also accepts for sending, so the scope is not a second line of defense. What prevents a send is that the integration has no send call and the guardrails refuse send commands.
 
 ---
 
 ## What this design gives you
 
-- **No prompt-level rules.** The check is a regex table in Python, not "please don't send emails." A drift in agent behavior cannot bypass it.
+- **No prompt-level rules.** The check is a regex table in Python, not "please don't send emails." It does not depend on the model following instructions. A pattern table only catches what it recognizes, though, so the unattended agents also get an allowlist (`security/scheduled.py`).
 - **Cited boundaries.** Every rule names the `USER.md` boundary it enforces. Adding a new rule means amending `USER.md` first and then citing it in code — the doc and the code can't drift apart.
-- **Tested.** `tests/test_guardrails.py` exercises 6 cases (4 denied, 2 allowed). Adding a new boundary means adding a new test row. CI catches regressions.
+- **Tested.** `tests/test_guardrails.py` covers denied and allowed calls for each boundary, and `tests/test_scheduled_guard.py` covers the unattended agents. Adding a new boundary means adding a new test row. CI catches regressions.
 
 See [`.claude/scripts/security/guardrails.py`](../.claude/scripts/security/guardrails.py) for the full rule table and [`tests/test_guardrails.py`](../tests/test_guardrails.py) for the regression suite.

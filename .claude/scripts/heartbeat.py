@@ -37,6 +37,7 @@ sys.path.insert(0, str(SCRIPTS_ROOT))
 
 from integrations import gmail, slack, github as gh, calendar as cal  # noqa: E402
 from notifier import notify  # noqa: E402
+from security.scheduled import scheduled_guard  # noqa: E402
 from security.sanitize import escape as _sx, wrap_external  # noqa: E402
 
 VAULT_ROOT = Path(os.environ.get("SECOND_BRAIN_VAULT", str(Path.home() / "second-brain-vault")))
@@ -411,7 +412,7 @@ You are running in **heartbeat mode** (a scheduled background pass). Your job:
    don't restate them.
 2. For Gmail threads that match USER.md drafting criteria, write a **local**
    draft file to
-   `${SECOND_BRAIN_VAULT}/drafts/active/YYYY-MM-DD_email_<slug>.md`
+   `{vault}/drafts/active/YYYY-MM-DD_email_<slug>.md`
    with this exact frontmatter:
      type: email
      source_id: <gmail thread_id>
@@ -441,15 +442,17 @@ async def invoke_claude(context_blob: str) -> str:
         AssistantMessage,
         ClaudeAgentOptions,
         ClaudeSDKClient,
+        HookMatcher,
         TextBlock,
     )
 
     soul = SOUL_FILE.read_text(encoding="utf-8") if SOUL_FILE.is_file() else ""
-    system_prompt = HEARTBEAT_SYSTEM_PROMPT.format(soul=soul)
+    system_prompt = HEARTBEAT_SYSTEM_PROMPT.format(soul=soul, vault=VAULT_ROOT)
 
     options = ClaudeAgentOptions(
         system_prompt=system_prompt,
-        setting_sources=["project"],          # loads .claude/settings.json hooks
+        setting_sources=["project"],          # leaves out hooks in ~/.claude/settings.json
+        hooks={"PreToolUse": [HookMatcher(hooks=[scheduled_guard(PROJECT_ROOT, VAULT_ROOT)])]},
         allowed_tools=["Read", "Write", "Bash"],
         permission_mode="acceptEdits",         # draft writes are safe inside the vault
         cwd=str(PROJECT_ROOT),

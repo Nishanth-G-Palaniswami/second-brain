@@ -89,6 +89,54 @@ def main() -> int:
         {"command": "curl 'https://gmail.googleapis.com/gmail/v1/users/me/messages?q=is:unread'"},
     ))
 
+    for tool, command, boundary in [
+        ("Bash", "python -c 'service.users().messages().send(userId=1)'", "boundary 1"),
+        ("Bash", "python -c 'client.chat_postMessage(channel=1)'", "boundary 1"),
+        ("Bash", "unlink notes.txt", "boundary 4"),
+        ("Bash", "/bin/rm -rf dist", "boundary 4"),
+        ("Bash", "find . -name '*.md' -delete", "boundary 4"),
+        ("Bash", "python -c 'import shutil; shutil.rmtree(\"x\")'", "boundary 4"),
+        ("PowerShell", "Remove-Item -Recurse dist", "boundary 4"),
+        ("PowerShell", "del notes.txt", "boundary 4"),
+        ("Bash", "git -C ../repo push origin main", "boundary 5"),
+        ("PowerShell", "git push origin main", "boundary 5"),
+        ("Bash", "npm run deploy", "boundary 5"),
+        ("Bash", "make release", "boundary 5"),
+        ("Bash", "gh api -X PUT repos/o/r/pulls/1/merge", "boundary 5"),
+        ("Bash", "cat .env", "secrets"),
+        ("Bash", "cat ./.env.local", "secrets"),
+        ("Bash", "cat .claude/data/creds/gmail-token.json", "secrets"),
+        ("Bash", "printenv", "secrets"),
+        ("Bash", "env | sort", "secrets"),
+        ("Bash", "echo $GITHUB_TOKEN", "secrets"),
+        ("PowerShell", "Get-Content .env", "secrets"),
+        ("PowerShell", "gci env:", "secrets"),
+        ("PowerShell", "Write-Output $env:SLACK_BOT_TOKEN", "secrets"),
+    ]:
+        results.append(_deny(f"{tool}: {command}"[:44], tool, {"command": command}, boundary))
+
+    for tool, inp in [
+        ("Read", {"file_path": "D:\\project\\.env"}),
+        ("Read", {"file_path": "/project/.claude/data/creds/gmail-token.json"}),
+        ("Grep", {"pattern": "TOKEN", "path": "/project/.env"}),
+        ("Write", {"file_path": "/project/.env.local"}),
+    ]:
+        results.append(_deny(f"{tool}: {inp}"[:44], tool, inp, "secrets"))
+
+    for command in [
+        "cat .env.example",
+        "git status && git log --oneline",
+        "git commit -m 'explain the push flow'",
+        "npm run build",
+        "env FOO=1 python app.py",
+        "grep -rn process.env src",
+        "python .claude/scripts/query.py gmail triage --json",
+        "echo done > remove.md",
+    ]:
+        results.append(_allow(command[:44], "Bash", {"command": command}))
+    results.append(_allow("Read .env.example", "Read", {"file_path": "/project/.env.example"}))
+    results.append(_allow("Grep for the text .env", "Grep", {"pattern": r"\.env", "path": "/project/src"}))
+
     passed = sum(results)
     total = len(results)
     print(f"\n{passed}/{total} passed")
