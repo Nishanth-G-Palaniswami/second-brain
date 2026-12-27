@@ -84,6 +84,15 @@ def main() -> int:
         ]:
             check(f"deny  {payload}"[:110], denied(payload))
 
+        stderr, sys.stderr = sys.stderr, None  # pythonw.exe has no stderr
+        try:
+            refused = denied(call("Bash", command="ls"))
+        except Exception:  # noqa: BLE001
+            refused = False
+        finally:
+            sys.stderr = stderr
+        check("deny  still works without stderr", refused)
+
     for script in ("heartbeat.py", "memory_reflect.py"):
         hooks = _option_keywords(script).get("hooks", "")
         check(f"{script} registers the guard for every tool",

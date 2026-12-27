@@ -75,7 +75,12 @@ def scheduled_guard(project_root: Path, vault_root: Path) -> Callable[..., Await
             reason = f"The guard failed ({type(exc).__name__}), so the call was refused."
         if reason is None:
             return {}
-        sys.stderr.write(f"[scheduled_guard] denied {tool_name}: {reason}\n")
+        # Under pythonw.exe, which Task Scheduler uses, sys.stderr is None. A failed log
+        # line must not raise here, because that would let the call through.
+        try:
+            sys.stderr.write(f"[scheduled_guard] denied {tool_name}: {reason}\n")
+        except Exception:  # noqa: BLE001
+            pass
         return {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
