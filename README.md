@@ -155,7 +155,8 @@ A general-purpose personal AI agent that has read-access to your private data, c
 - **Credentials stay in Python wrappers, not in the LLM context.** The agent runs `query.py gmail triage`; it never holds the OAuth token.
 - **Read-only by default.** Sending is never a side effect of the agent's normal operation: outbound calls are blocked by deterministic guardrails (`.claude/scripts/security/guardrails.py`), which reject any Gmail-send call, SDK dot-form or REST slash-form, including URL-encoded variants, before it runs. Drafting a reply and actually sending it are two separate, manual steps.
 - **Drafts before sends.** Anything outbound lands in `drafts/active/` for your review.
-- **Pre-tool hooks validate every action** against the rules in your `USER.md` before it runs (see `.claude/scripts/security/guardrails.py`). Drift in the agent doesn't bypass them.
+- **The scheduled agents run on an allowlist.** The heartbeat and daily reflection can read this project and the vault, write notes and drafts in the vault, and run memory search. Every other tool call is refused, and so is any call the guard fails on (see `.claude/scripts/security/scheduled.py`).
+- **Interactive sessions use a blocklist.** `.claude/scripts/security/guardrails.py` refuses known ways to send, post, pay, delete, deploy or read secrets, in Bash and PowerShell. It can't recognize every possible command, so keep Claude Code's permission prompts on. You need to call it from your own `PreToolUse` hook, because the hooks template isn't in this repo yet.
 - **Local memory.** Vault, search index, and embeddings all live on your disk. No vendor sees your second brain.
 
 This is the security posture you'd want from any agent that touches your real data. The benefit of building it yourself is that those properties stay in your repo, not in someone else's release notes.
