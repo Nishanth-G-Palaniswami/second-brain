@@ -42,6 +42,8 @@ from security.sanitize import escape as _sx, wrap_external  # noqa: E402
 
 VAULT_ROOT = Path(os.environ.get("SECOND_BRAIN_VAULT", str(Path.home() / "second-brain-vault")))
 STATE_FILE = PROJECT_ROOT / ".claude" / "data" / "state" / "heartbeat-state.json"
+LOG_FILE = PROJECT_ROOT / ".claude" / "data" / "state" / "heartbeat.log"
+LOG_MAX_BYTES = 200_000
 SOUL_FILE = VAULT_ROOT / "SOUL.md"
 DAILY_DIR = VAULT_ROOT / "daily"
 HABITS_FILE = VAULT_ROOT / "HABITS.md"
@@ -237,6 +239,24 @@ def diff_snapshot(prev: dict, now: dict) -> dict[str, list[dict]]:
 
 def is_empty_diff(diff: dict) -> bool:
     return not any(v for v in diff.values() if v)
+
+
+def error_sources(snapshot: dict) -> set[str]:
+    """Source names whose last fetch failed (build_snapshot's `{'_error': ...}` shape)."""
+    return {
+        name for name, val in snapshot.items()
+        if not name.startswith("_") and isinstance(val, dict) and "_error" in val
+    }
+
+
+def all_sources_failed(snapshot: dict) -> bool:
+    return error_sources(snapshot) == {name for name in snapshot if not name.startswith("_")}
+
+
+def failure_alert_due(errors_now: set[str], prev_state: dict, today: str) -> bool:
+    """Warn when another source starts failing, then once a day while any stays down."""
+    new_errors = errors_now - error_sources(prev_state.get("snapshot", {}))
+    return bool(new_errors) or (bool(errors_now) and prev_state.get("failure_alert_date") != today)
 
 
 # ---------------------------------------------------------------------------
@@ -548,7 +568,23 @@ def _print_section(title: str, body: str) -> None:
     print(body)
 
 
+def _ensure_stderr() -> None:
+    """Task Scheduler runs this with pythonw.exe, where sys.stderr is None and every
+    error report would itself crash. Send them to LOG_FILE instead."""
+    if sys.stderr is not None:
+        return
+    try:
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        if LOG_FILE.is_file() and LOG_FILE.stat().st_size > LOG_MAX_BYTES:
+            LOG_FILE.replace(LOG_FILE.with_suffix(".log.1"))
+        sys.stderr = LOG_FILE.open("a", encoding="utf-8", errors="replace", buffering=1)
+        sys.stderr.write(f"--- run at {datetime.now().astimezone().isoformat(timespec='seconds')}\n")
+    except OSError:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
+
 def main() -> int:
+    _ensure_stderr()
     try:
         sys.stdout.reconfigure(encoding="utf-8")
     except (AttributeError, OSError):
@@ -597,42 +633,65 @@ def main() -> int:
 
     habits = check_habits(snapshot)
 
+    # 3b. Alert on integration failures. An all-error snapshot yields an empty
+    # diff, so this must run before the cost-guard early exit below — otherwise
+    # failures stay silent forever. Toast when a
+    # source starts erroring and then once a day, never every 30-min tick.
+    errors_now = error_sources(snapshot)
+    alert_date = prev_state.get("failure_alert_date") if errors_now else None
+    for name in sorted(errors_now):
+        sys.stderr.write(f"[heartbeat] {name}: {snapshot[name]['_error']}\n")
+    if failure_alert_due(errors_now, prev_state, _today_local_date()):
+        msg = "Can't reach: " + ", ".join(sorted(errors_now))
+        print(f"[heartbeat] integration failure — {msg}")
+        if not args.no_toast and not args.dry_run:
+            notify("SecondBrain — integration failure", msg)
+            alert_date = _today_local_date()
+    # Shows as failed in Task Scheduler. State is still saved.
+    exit_code = 1 if all_sources_failed(snapshot) else 0
+
     # 4. Skip LLM on empty diff
     if is_empty_diff(diff) and not args.force_llm:
         save_state({
+            **prev_state,
             "snapshot": snapshot,
             "habits": habits,
             "last_run_at": started_at,
-            "last_diff_at": prev_state.get("last_diff_at"),
-            "last_response": prev_state.get("last_response", ""),
+            "failure_alert_date": alert_date,
         })
         print("[heartbeat] diff empty — skipped LLM")
-        return 0
+        return exit_code
 
     context_blob = render_context(diff, habits)
     _print_section("context for Claude", context_blob)
 
     if args.dry_run:
         save_state({
+            **prev_state,
             "snapshot": snapshot,
             "habits": habits,
             "last_run_at": started_at,
             "last_diff_at": started_at,
             "last_response": "(dry-run)",
+            "failure_alert_date": alert_date,
         })
         print("[heartbeat] dry-run — skipped LLM + toast")
-        return 0
+        return exit_code
 
     # 5. Invoke Claude
-    response_text = ""
+    # On failure, return without saving, so the next run sees the same items as new.
     try:
         response_text = asyncio.run(
             asyncio.wait_for(invoke_claude(context_blob), timeout=CLAUDE_TIMEOUT_SECONDS)
         )
     except asyncio.TimeoutError:
         sys.stderr.write(f"[claude] timed out after {CLAUDE_TIMEOUT_SECONDS}s\n")
+        save_state({**prev_state, "failure_alert_date": alert_date})
+        return 1
     except Exception:  # noqa: BLE001
         sys.stderr.write(f"[claude] invocation failed:\n{traceback.format_exc()}\n")
+        save_state({**prev_state, "failure_alert_date": alert_date})
+        return 1
 
     _print_section("claude response", response_text or "(empty)")
     drafts_written = parse_drafts_written(response_text)
@@ -644,14 +703,16 @@ def main() -> int:
 
     # 7. Persist
     save_state({
+        **prev_state,
         "snapshot": snapshot,
         "habits": habits,
         "last_run_at": started_at,
         "last_diff_at": started_at,
         "last_response": response_text[:4000],
         "drafts_written": drafts_written,
+        "failure_alert_date": alert_date,
     })
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":

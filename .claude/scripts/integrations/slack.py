@@ -154,8 +154,8 @@ def _iter_conversations(client, channel_limit: int) -> list[dict]:
                 kwargs["cursor"] = cursor
             resp = client.conversations_list(**kwargs)
         except SlackApiError as exc:
-            sys.stderr.write(f"[slack] conversations.list failed: {exc}\n")
-            break
+            # Returning no channels would make a dead token look like "no messages".
+            raise RuntimeError(f"conversations.list failed: {exc}") from exc
         for c in resp.get("channels", []) or []:
             if c.get("is_im") or c.get("is_mpim") or c.get("is_member"):
                 channels.append(c)
@@ -202,6 +202,7 @@ def list_attention(
 
     out: list[SlackMessage] = []
     max_ts = since_ts
+    failed = 0
 
     for c in channels:
         cid = c["id"]
@@ -214,6 +215,9 @@ def list_attention(
             )
         except Exception as exc:  # noqa: BLE001 — log + skip on per-channel failure
             sys.stderr.write(f"[slack] history {cid} failed: {exc}\n")
+            failed += 1
+            if failed == len(channels):
+                raise RuntimeError("Slack refused to return messages from any conversation") from exc
             continue
 
         for m in resp.get("messages", []) or []:

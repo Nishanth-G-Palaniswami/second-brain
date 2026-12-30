@@ -155,17 +155,30 @@ def _iso(dt) -> str:
 
 def list_attention(pr_scan_cap: int = DEFAULT_PR_SCAN_CAP) -> list[GHItem]:
     """Scan active repos for PRs awaiting review, your open PRs, and issues assigned to you."""
-    from github import GithubException
+    from github import BadCredentialsException, GithubException
 
     client = _get_client()
     login = _login()
     items: list[GHItem] = []
+    refs = active_repos()
+    failed = 0
 
-    for ref in active_repos():
+    for ref in refs:
         try:
             repo = client.get_repo(ref.full_name)
+        except BadCredentialsException as exc:
+            # Auth failure is global, not per-repo noise — swallowing it makes a
+            # dead PAT look like "no items" and the heartbeat goes silently blind.
+            raise RuntimeError(
+                "GitHub token rejected (401). Issue a new fine-grained PAT "
+                "(Contents/Metadata/Pull requests/Issues: Read) and update "
+                "GITHUB_TOKEN in .env."
+            ) from exc
         except GithubException as exc:
             sys.stderr.write(f"[github] {ref.full_name}: {exc.data.get('message', exc)}\n")
+            failed += 1
+            if failed == len(refs):
+                raise RuntimeError("GitHub refused every active repo. Check the token's repo access.") from exc
             continue
 
         # PRs — single scan, bucket into review-requested vs authored-by-you
