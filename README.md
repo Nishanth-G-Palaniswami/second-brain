@@ -22,7 +22,8 @@ My personal AI second brain. I run this daily over my own Gmail, Slack, Calendar
   - Slack (read; channel, DM, attention)
   - Google Calendar (read)
   - GitHub (read; PRs, issues, repos requiring attention)
-- **Heartbeat** that runs on a schedule, reasons over fresh signals, and writes drafts and notifications.
+- **Heartbeat** that runs on a schedule, reasons over fresh signals, and writes drafts and notifications. It warns you when a source stops answering, and logs to `.claude/data/state/heartbeat.log`.
+- **Daily reflection** that reviews yesterday's log, promotes decisions to memory and rolls the habit checklist over. Start it every 30 minutes: each run finishes the oldest unfinished day of the last three, and exits at once when there is none, so a sleeping laptop doesn't lose a day. It logs to `.claude/data/state/reflect.log`, without note text.
 - **Memory search**: hybrid retrieval over the vault. SQLite FTS5 keyword search plus sqlite-vec embeddings (fastembed, ONNX, all-MiniLM-L6-v2), merged with Reciprocal Rank Fusion, with incremental mtime+sha reindexing and atomic full rebuilds. Measured with a repeatable eval (see [Retrieval evaluation](#retrieval-evaluation)).
 - **Security layer**: deterministic guardrails plus output sanitization for adversarial vault content.
 

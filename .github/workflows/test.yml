@@ -18,3 +18,13 @@ jobs:
         run: python tests/test_scheduled_guard.py
       - name: gmail draft parser
         run: python tests/test_gmail_parse_draft.py
+      - name: reflection and heartbeat dependencies
+        run: pip install slack_sdk PyGithub
+      - name: reflection log
+        run: python tests/test_reflect_log.py
+      - name: habit rollover
+        run: python tests/test_roll_habits.py
+      - name: reflection retry
+        run: python tests/test_reflect_retry.py
+      - name: heartbeat state
+        run: python tests/test_heartbeat_state.py
